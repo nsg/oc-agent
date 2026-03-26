@@ -1,0 +1,13 @@
+{
+  "name": "openclaw-plugin-agent-bridge",
+  "version": "0.1.0",
+  "description": "OpenClaw plugin that bridges to the Rust agent HTTP server",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}
