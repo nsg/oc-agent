@@ -13,7 +13,7 @@ OC Agent is an [ACP](https://agentclientprotocol.com) (Agent Client Protocol) ag
 
 - ACP agent over stdio — integrates natively with OpenClaw and ACP-compatible editors
 - Routes messages to a backend agent over HTTP
-- Simple TOML configuration
+- Configured entirely via CLI args or environment variables
 - Streams responses back to the client via ACP notifications
 
 ## Installation
@@ -41,24 +41,13 @@ sudo cp target/release/oc-agent /usr/local/bin/
 
 ## Quick Start
 
-### 1. Configure the backend agent
-
-```bash
-cp agents.toml.example agents.toml
-```
-
-```toml
-[agent]
-url = "http://127.0.0.1:9001/agent"
-```
-
-### 2. Build
+### 1. Build
 
 ```bash
 cargo build
 ```
 
-### 3. Register with OpenClaw
+### 2. Register with OpenClaw
 
 Add to your OpenClaw agent configuration:
 
@@ -73,7 +62,7 @@ Add to your OpenClaw agent configuration:
           "acp": {
             "agent": "oc-agent",
             "command": "/path/to/oc-agent",
-            "args": ["--config", "/path/to/agents.toml"]
+            "args": ["--backend-url", "http://127.0.0.1:9001/agent"]
           }
         }
       }
@@ -82,17 +71,11 @@ Add to your OpenClaw agent configuration:
 }
 ```
 
-### 4. Test standalone
-
-The binary communicates via ACP over stdio. Backend agents must implement a simple HTTP API:
-
-**`POST <url>`** with `{"message": "user input"}`, returning `{"response": "agent reply"}`.
-
 ## Configuration
 
 | Option | Default | Description |
 |---|---|---|
-| `--config` / `AGENT_CONFIG` | (required) | Path to `agents.toml` config file |
+| `--backend-url` / `AGENT_BACKEND_URL` | (required) | URL of the backend agent HTTP service |
 
 ## Backend Agent API
 

@@ -1,4 +1,4 @@
-use std::{cell::RefCell, path::PathBuf};
+use std::cell::RefCell;
 
 use acp::Client as _;
 use agent_client_protocol as acp;
@@ -8,36 +8,19 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
 #[derive(Deserialize)]
-struct Config {
-    agent: AgentConfig,
-}
-
-#[derive(Deserialize)]
-struct AgentConfig {
-    url: String,
-}
-
-#[derive(Deserialize)]
 struct BackendResponse {
     response: String,
 }
 
 #[derive(Parser)]
 struct Args {
-    /// Path to agents.toml config file
-    #[arg(long, env = "AGENT_CONFIG")]
-    config: PathBuf,
-}
-
-fn load_config(path: &PathBuf) -> Config {
-    let content = std::fs::read_to_string(path)
-        .unwrap_or_else(|e| panic!("failed to read config {}: {e}", path.display()));
-    toml::from_str(&content)
-        .unwrap_or_else(|e| panic!("failed to parse config {}: {e}", path.display()))
+    /// Backend agent URL
+    #[arg(long, env = "AGENT_BACKEND_URL")]
+    backend_url: String,
 }
 
 struct Gateway {
-    config: Config,
+    backend_url: String,
     client: reqwest::Client,
     notify_tx: mpsc::UnboundedSender<(acp::SessionNotification, oneshot::Sender<()>)>,
     next_session_id: RefCell<u64>,
@@ -45,11 +28,11 @@ struct Gateway {
 
 impl Gateway {
     fn new(
-        config: Config,
+        backend_url: String,
         notify_tx: mpsc::UnboundedSender<(acp::SessionNotification, oneshot::Sender<()>)>,
     ) -> Self {
         Self {
-            config,
+            backend_url,
             client: reqwest::Client::new(),
             notify_tx,
             next_session_id: RefCell::new(0),
@@ -112,11 +95,9 @@ impl acp::Agent for Gateway {
             .collect::<Vec<_>>()
             .join("\n");
 
-        let url = &self.config.agent.url;
-
         let resp = match self
             .client
-            .post(url)
+            .post(&self.backend_url)
             .json(&serde_json::json!({ "message": message }))
             .send()
             .await
@@ -163,9 +144,8 @@ impl acp::Agent for Gateway {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), acp::Error> {
     let args = Args::parse();
-    let config = load_config(&args.config);
 
-    eprintln!("oc-agent: backend -> {}", config.agent.url);
+    eprintln!("oc-agent: backend -> {}", args.backend_url);
 
     let outgoing = tokio::io::stdout().compat_write();
     let incoming = tokio::io::stdin().compat();
@@ -176,7 +156,7 @@ async fn main() -> Result<(), acp::Error> {
             let (tx, mut rx) =
                 mpsc::unbounded_channel::<(acp::SessionNotification, oneshot::Sender<()>)>();
 
-            let gateway = Gateway::new(config, tx);
+            let gateway = Gateway::new(args.backend_url, tx);
             let (conn, handle_io) =
                 acp::AgentSideConnection::new(gateway, outgoing, incoming, |fut| {
                     tokio::task::spawn_local(fut);
