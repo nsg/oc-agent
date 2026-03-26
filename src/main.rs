@@ -2,31 +2,27 @@ use std::cell::RefCell;
 
 use acp::Client as _;
 use agent_client_protocol as acp;
-use clap::Parser;
-use serde::Deserialize;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
-#[derive(Deserialize)]
-struct BackendResponse {
-    response: String,
+fn backend_url() -> String {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--backend-url" {
+            return args.next().expect("--backend-url requires a value");
+        }
+    }
+    std::env::var("AGENT_BACKEND_URL").expect("provide --backend-url or set AGENT_BACKEND_URL")
 }
 
-#[derive(Parser)]
-struct Args {
-    /// Backend agent URL
-    #[arg(long, env = "AGENT_BACKEND_URL")]
-    backend_url: String,
-}
-
-struct Gateway {
+struct Relay {
     backend_url: String,
     client: reqwest::Client,
     notify_tx: mpsc::UnboundedSender<(acp::SessionNotification, oneshot::Sender<()>)>,
     next_session_id: RefCell<u64>,
 }
 
-impl Gateway {
+impl Relay {
     fn new(
         backend_url: String,
         notify_tx: mpsc::UnboundedSender<(acp::SessionNotification, oneshot::Sender<()>)>,
@@ -40,10 +36,11 @@ impl Gateway {
     }
 
     async fn send_text(&self, session_id: &acp::SessionId, text: &str) -> Result<(), acp::Error> {
-        let content = acp::ContentBlock::Text(acp::TextContent::new(text));
         let notification = acp::SessionNotification::new(
             session_id.clone(),
-            acp::SessionUpdate::AgentMessageChunk(acp::ContentChunk::new(content)),
+            acp::SessionUpdate::AgentMessageChunk(acp::ContentChunk::new(acp::ContentBlock::Text(
+                acp::TextContent::new(text),
+            ))),
         );
         let (tx, rx) = oneshot::channel();
         self.notify_tx
@@ -54,15 +51,14 @@ impl Gateway {
 }
 
 #[async_trait::async_trait(?Send)]
-impl acp::Agent for Gateway {
+impl acp::Agent for Relay {
     async fn initialize(
         &self,
         _args: acp::InitializeRequest,
     ) -> Result<acp::InitializeResponse, acp::Error> {
         Ok(
             acp::InitializeResponse::new(acp::ProtocolVersion::V1).agent_info(
-                acp::Implementation::new("oc-agent", env!("CARGO_PKG_VERSION"))
-                    .title("OC Agent Gateway"),
+                acp::Implementation::new("oc-agent", env!("CARGO_PKG_VERSION")).title("OC Agent"),
             ),
         )
     }
@@ -120,8 +116,8 @@ impl acp::Agent for Gateway {
             return Ok(acp::PromptResponse::new(acp::StopReason::EndTurn));
         }
 
-        let backend_resp: BackendResponse = match resp.json().await {
-            Ok(r) => r,
+        let body: serde_json::Value = match resp.json().await {
+            Ok(v) => v,
             Err(e) => {
                 let err = format!("invalid response from backend: {e}");
                 eprintln!("{err}");
@@ -130,8 +126,8 @@ impl acp::Agent for Gateway {
             }
         };
 
-        self.send_text(&args.session_id, &backend_resp.response)
-            .await?;
+        let text = body["response"].as_str().unwrap_or_default();
+        self.send_text(&args.session_id, text).await?;
 
         Ok(acp::PromptResponse::new(acp::StopReason::EndTurn))
     }
@@ -143,12 +139,8 @@ impl acp::Agent for Gateway {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), acp::Error> {
-    let args = Args::parse();
-
-    eprintln!("oc-agent: backend -> {}", args.backend_url);
-
-    let outgoing = tokio::io::stdout().compat_write();
-    let incoming = tokio::io::stdin().compat();
+    let url = backend_url();
+    eprintln!("oc-agent: backend -> {url}");
 
     let local_set = tokio::task::LocalSet::new();
     local_set
@@ -156,11 +148,15 @@ async fn main() -> Result<(), acp::Error> {
             let (tx, mut rx) =
                 mpsc::unbounded_channel::<(acp::SessionNotification, oneshot::Sender<()>)>();
 
-            let gateway = Gateway::new(args.backend_url, tx);
-            let (conn, handle_io) =
-                acp::AgentSideConnection::new(gateway, outgoing, incoming, |fut| {
+            let relay = Relay::new(url, tx);
+            let (conn, handle_io) = acp::AgentSideConnection::new(
+                relay,
+                tokio::io::stdout().compat_write(),
+                tokio::io::stdin().compat(),
+                |fut| {
                     tokio::task::spawn_local(fut);
-                });
+                },
+            );
 
             tokio::task::spawn_local(async move {
                 while let Some((notification, done)) = rx.recv().await {
