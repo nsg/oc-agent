@@ -1,0 +1,101 @@
+name: Latest
+
+on:
+  push:
+    branches: ['master']
+    paths:
+      - agent-server/**
+      - openclaw-plugin/**
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            suffix: "-glibc-2.35"
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            suffix: "-glibc-2.39"
+          - os: ubuntu-22.04
+            target: aarch64-unknown-linux-gnu
+            suffix: "-glibc-2.35"
+          - os: ubuntu-24.04
+            target: aarch64-unknown-linux-gnu
+            suffix: "-glibc-2.39"
+    defaults:
+      run:
+        working-directory: agent-server
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+
+      - name: Install cross-compilation tools
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            agent-server/target
+          key: cargo-${{ matrix.os }}-${{ matrix.target }}-${{ hashFiles('agent-server/Cargo.lock') }}
+          restore-keys: cargo-${{ matrix.os }}-${{ matrix.target }}-
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }}
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+
+      - name: Package binary
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/oc-agent dist/
+          cd dist
+          tar czf oc-agent-${{ matrix.target }}${{ matrix.suffix }}.tar.gz oc-agent
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oc-agent-${{ matrix.target }}${{ matrix.suffix }}
+          path: agent-server/dist/oc-agent-${{ matrix.target }}${{ matrix.suffix }}.tar.gz
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create or update latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes 2>/dev/null || true
+          {
+            echo "Latest build from master."
+            echo ""
+            echo '```'
+            git log --oneline -20
+            echo '```'
+          } | gh release create latest --title "Latest" --notes-file - \
+              artifacts/**/*.tar.gz
