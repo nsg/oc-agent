@@ -16,6 +16,29 @@ OC Agent is an [ACP](https://agentclientprotocol.com) (Agent Client Protocol) ag
 - TOML-based agent configuration with a configurable default
 - Streams responses back to the client via ACP notifications
 
+## Installation
+
+### From GitHub Releases
+
+Download a prebuilt binary from the [releases page](https://github.com/nsg/oc-agent/releases). Binaries are available for Linux x86_64 and aarch64, built against glibc 2.35 (Ubuntu 22.04+) and glibc 2.39 (Ubuntu 24.04+).
+
+```bash
+# Example: x86_64 with glibc 2.39
+curl -L https://github.com/nsg/oc-agent/releases/latest/download/oc-agent-x86_64-unknown-linux-gnu-glibc-2.39.tar.gz | tar xz
+sudo mv oc-agent /usr/local/bin/
+```
+
+### From source
+
+Requires [Rust](https://www.rust-lang.org/tools/install) (stable).
+
+```bash
+git clone https://github.com/nsg/oc-agent.git
+cd oc-agent
+cargo build --release
+sudo cp target/release/oc-agent /usr/local/bin/
+```
+
 ## Quick Start
 
 ### 1. Configure backend agents
