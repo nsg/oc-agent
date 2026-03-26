@@ -94,7 +94,7 @@ impl acp::Agent for Relay {
         let resp = match self
             .client
             .post(&self.backend_url)
-            .json(&serde_json::json!({ "message": message }))
+            .json(&serde_json::json!({ "message": message, "session_id": args.session_id.to_string() }))
             .send()
             .await
         {
