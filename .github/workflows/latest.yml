@@ -4,8 +4,9 @@ on:
   push:
     branches: ['master']
     paths:
-      - agent-server/**
-      - openclaw-plugin/**
+      - src/**
+      - Cargo.toml
+      - Cargo.lock
 
 env:
   CARGO_TERM_COLOR: always
@@ -28,9 +29,6 @@ jobs:
           - os: ubuntu-24.04
             target: aarch64-unknown-linux-gnu
             suffix: "-glibc-2.39"
-    defaults:
-      run:
-        working-directory: agent-server
     steps:
       - uses: actions/checkout@v4
 
@@ -51,8 +49,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            agent-server/target
-          key: cargo-${{ matrix.os }}-${{ matrix.target }}-${{ hashFiles('agent-server/Cargo.lock') }}
+            target
+          key: cargo-${{ matrix.os }}-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-${{ matrix.os }}-${{ matrix.target }}-
 
       - name: Build release binary
@@ -71,7 +69,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: oc-agent-${{ matrix.target }}${{ matrix.suffix }}
-          path: agent-server/dist/oc-agent-${{ matrix.target }}${{ matrix.suffix }}.tar.gz
+          path: dist/oc-agent-${{ matrix.target }}${{ matrix.suffix }}.tar.gz
 
   publish:
     needs: build
