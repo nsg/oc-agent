@@ -1,0 +1,8 @@
+[default]
+agent = "hello"
+
+[agents.hello]
+url = "http://127.0.0.1:9001/agent"
+
+[agents.billing]
+url = "http://192.168.1.10:9002/agent"
