@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap, path::PathBuf};
+use std::{cell::RefCell, path::PathBuf};
 
 use acp::Client as _;
 use agent_client_protocol as acp;
@@ -9,13 +9,7 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
 #[derive(Deserialize)]
 struct Config {
-    default: DefaultConfig,
-    agents: HashMap<String, AgentConfig>,
-}
-
-#[derive(Deserialize)]
-struct DefaultConfig {
-    agent: String,
+    agent: AgentConfig,
 }
 
 #[derive(Deserialize)]
@@ -118,27 +112,18 @@ impl acp::Agent for Gateway {
             .collect::<Vec<_>>()
             .join("\n");
 
-        let agent_name = self.config.default.agent.as_str();
-        let agent = match self.config.agents.get(agent_name) {
-            Some(a) => a,
-            None => {
-                let err = format!("default agent '{agent_name}' not found in config");
-                eprintln!("{err}");
-                self.send_text(&args.session_id, &err).await?;
-                return Ok(acp::PromptResponse::new(acp::StopReason::EndTurn));
-            }
-        };
+        let url = &self.config.agent.url;
 
         let resp = match self
             .client
-            .post(&agent.url)
+            .post(url)
             .json(&serde_json::json!({ "message": message }))
             .send()
             .await
         {
             Ok(r) => r,
             Err(e) => {
-                let err = format!("failed to reach agent {agent_name}: {e}");
+                let err = format!("failed to reach backend: {e}");
                 eprintln!("{err}");
                 self.send_text(&args.session_id, &err).await?;
                 return Ok(acp::PromptResponse::new(acp::StopReason::EndTurn));
@@ -148,7 +133,7 @@ impl acp::Agent for Gateway {
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
-            let err = format!("agent {agent_name} returned {status}: {body}");
+            let err = format!("backend returned {status}: {body}");
             eprintln!("{err}");
             self.send_text(&args.session_id, &err).await?;
             return Ok(acp::PromptResponse::new(acp::StopReason::EndTurn));
@@ -157,7 +142,7 @@ impl acp::Agent for Gateway {
         let backend_resp: BackendResponse = match resp.json().await {
             Ok(r) => r,
             Err(e) => {
-                let err = format!("invalid response from agent {agent_name}: {e}");
+                let err = format!("invalid response from backend: {e}");
                 eprintln!("{err}");
                 self.send_text(&args.session_id, &err).await?;
                 return Ok(acp::PromptResponse::new(acp::StopReason::EndTurn));
@@ -180,14 +165,7 @@ async fn main() -> Result<(), acp::Error> {
     let args = Args::parse();
     let config = load_config(&args.config);
 
-    eprintln!(
-        "oc-agent: loaded {} agent(s), default: {}",
-        config.agents.len(),
-        config.default.agent
-    );
-    for (name, agent) in &config.agents {
-        eprintln!("  {name} -> {}", agent.url);
-    }
+    eprintln!("oc-agent: backend -> {}", config.agent.url);
 
     let outgoing = tokio::io::stdout().compat_write();
     let incoming = tokio::io::stdin().compat();

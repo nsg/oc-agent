@@ -12,8 +12,8 @@ OC Agent is an [ACP](https://agentclientprotocol.com) (Agent Client Protocol) ag
 ## Features
 
 - ACP agent over stdio — integrates natively with OpenClaw and ACP-compatible editors
-- Routes messages to multiple backend agents over HTTP
-- TOML-based agent configuration with a configurable default
+- Routes messages to a backend agent over HTTP
+- Simple TOML configuration
 - Streams responses back to the client via ACP notifications
 
 ## Installation
@@ -41,21 +41,15 @@ sudo cp target/release/oc-agent /usr/local/bin/
 
 ## Quick Start
 
-### 1. Configure backend agents
+### 1. Configure the backend agent
 
 ```bash
 cp agents.toml.example agents.toml
 ```
 
 ```toml
-[default]
-agent = "hello"
-
-[agents.hello]
+[agent]
 url = "http://127.0.0.1:9001/agent"
-
-[agents.billing]
-url = "http://192.168.1.10:9002/agent"
 ```
 
 ### 2. Build
